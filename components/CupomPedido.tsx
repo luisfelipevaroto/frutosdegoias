@@ -1,5 +1,8 @@
 "use client";
 
+import { useRef, useState } from "react";
+import { ESTILO_CUPOM_80MM, imprimirCupom80mm } from "@/lib/impressao-pedido";
+
 import { Empresa } from "@/lib/empresa";
 import { rotuloPagamento } from "@/lib/pagamentos";
 
@@ -11,6 +14,21 @@ const moeda = (v: unknown) =>
   });
 
 export default function CupomPedido({ pedido: p, itens, empresa }: Props) {
+  const conteudo = useRef<HTMLDivElement>(null);
+  const [preparando, setPreparando] = useState(false);
+  const [erroImpressao, setErroImpressao] = useState("");
+  async function imprimir() {
+    if (preparando || !conteudo.current) return;
+    setPreparando(true);
+    setErroImpressao("");
+    try {
+      await imprimirCupom80mm(conteudo.current, String(p.numero));
+    } catch (erro) {
+      setErroImpressao(erro instanceof Error ? erro.message : "Não foi possível imprimir o pedido.");
+    } finally {
+      setPreparando(false);
+    }
+  }
   const subtotal = itens.reduce(
     (s, i) => s + Number(i.preco_unitario || 0) * Number(i.quantidade || 0),
     0,
@@ -19,12 +37,15 @@ export default function CupomPedido({ pedido: p, itens, empresa }: Props) {
   return (
     <>
       <button
-        onClick={() => window.print()}
-        className="print:hidden flex w-full items-center justify-center gap-2 rounded-xl border bg-white p-3 font-medium text-neutral-700"
+        type="button"
+        disabled={preparando || !itens.length}
+        onClick={imprimir}
+        className="print:hidden flex w-full items-center justify-center gap-2 rounded-xl border bg-white p-3 font-medium text-neutral-700 disabled:opacity-50"
       >
-        🖨️ Imprimir pedido
+        🖨️ {preparando ? "Preparando impressão…" : "Imprimir pedido (80 mm)"}
       </button>
-      <div id="cupom-nao-fiscal" className="hidden print:block">
+      {erroImpressao && <p role="alert" className="print:hidden mt-2 text-sm text-red-700">{erroImpressao}</p>}
+      <div ref={conteudo} id="cupom-nao-fiscal" className="hidden print:block">
         <div className="cupom">
           <div className="centro">
             <b>{empresa?.nome || "Loja"}</b>
@@ -151,59 +172,14 @@ export default function CupomPedido({ pedido: p, itens, empresa }: Props) {
             position: absolute;
             left: 0;
             top: 0;
-            width: 74mm;
+            width: 80mm;
             background: #fff;
             color: #000;
           }
-          .cupom {
-            width: 72mm;
-            margin: 0 auto;
-            font-family: monospace;
-            font-size: 10.25pt;
-            line-height: 1.35;
-            overflow-wrap: anywhere;
-          }
-          .centro {
-            text-align: center;
-          }
-          .linha {
-            border-top: 1px dashed #000;
-            margin: 7px 0;
-          }
-          .tipo-entrega {
-            margin: 8px 0;
-            padding: 5px 2px;
-            border-top: 2px solid #000;
-            border-bottom: 2px solid #000;
-            text-align: center;
-            font-size: 13.25pt;
-          }
-          .item,
-          .total {
-            display: flex;
-            justify-content: space-between;
-            gap: 8px;
-            margin: 6px 0;
-            break-inside: avoid;
-          }
-          .item > div:first-child {
-            min-width: 0;
-            flex: 1;
-          }
-          .valor {
-            flex-shrink: 0;
-            white-space: nowrap;
-          }
-          .texto {
-            white-space: pre-wrap;
-            margin: 6px 0;
-          }
-          .grande {
-            font-size: 12.5pt;
-          }
+          ${ESTILO_CUPOM_80MM}
           @page {
-            size: 80mm auto;
-            margin: 3mm;
+            size: auto;
+            margin: 0;
           }
         }
       `}</style>
