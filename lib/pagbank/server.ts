@@ -1,6 +1,6 @@
 /**
  * Cliente server-side isolado do PagBank.
- * Nenhuma rota de checkout usa este módulo até a ativação explícita do provedor.
+ * Usado exclusivamente por rotas server-side; nunca importe em componentes client-side.
  * Nunca importe em componentes client-side.
  */
 export type PagBankAmbiente = "sandbox" | "producao";
