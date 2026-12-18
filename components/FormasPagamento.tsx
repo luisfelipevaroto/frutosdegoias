@@ -18,7 +18,7 @@ export default function FormasPagamento({ valor, alterar, liberado, provedor }: 
       {campos.filter(([campo]) => liberado || (campo !== "cartao_online" && campo !== "pix_online")).map(([campo, label]) => (
         <label key={campo} className="flex items-center justify-between gap-3 border-b py-2 text-sm">
           <span>{label}</span>
-          <input type="checkbox" checked={valor[campo]} disabled={((campo === "cartao_online" || campo === "pix_online") && !online) || false}
+          <input type="checkbox" checked={valor[campo]} disabled={(campo === "cartao_online" || campo === "pix_online") && !online}
             onChange={(e) => alterar(normalizarPagamentos({ ...valor, [campo]: e.target.checked }))} />
         </label>
       ))}
