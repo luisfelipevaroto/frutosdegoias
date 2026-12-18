@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {createClient} from '@supabase/supabase-js';
 import {createPublicKey,verify} from 'node:crypto';
-import {consultarPedidoPagBank} from '@/lib/pagbank/server';
+import {consultarPedidoPagBank,renovarTokenPagBank} from '@/lib/pagbank/server';
 
 export const runtime='nodejs';
 export async function POST(req:Request){
@@ -20,9 +20,18 @@ export async function POST(req:Request){
   const {data:p}=await db.from('pedidos').select('id,empresa_id,valor_total,status_pagamento,forma_pagamento,provedor_pagamento,pagamento_externo_id').eq('pagamento_externo_id',id).eq('provedor_pagamento','pagbank').maybeSingle();
   if(!p)return NextResponse.json({ok:true});
   const {data:c}=await db.from('integracoes_credenciais').select('ambiente,credenciais').eq('empresa_id',p.empresa_id).eq('provedor','pagbank').eq('pagamento_conectado',true).maybeSingle();
-  const token=(c?.credenciais as {token?:string})?.token;
+  const ambiente=c?.ambiente==='producao'?'producao':'sandbox';
+  let dadosCredenciais=(c?.credenciais||{}) as {token?:string;refresh_token?:string;expires_at?:string;oauth?:boolean};
+  if(dadosCredenciais.oauth&&dadosCredenciais.refresh_token&&dadosCredenciais.expires_at&&Date.parse(dadosCredenciais.expires_at)<=Date.now()+120000){
+   const renovados=await renovarTokenPagBank(dadosCredenciais.refresh_token,ambiente);
+   const expiresIn=Number(renovados.expires_in);
+   dadosCredenciais={...dadosCredenciais,token:renovados.access_token,refresh_token:renovados.refresh_token,expires_at:Number.isFinite(expiresIn)&&expiresIn>0?new Date(Date.now()+expiresIn*1000).toISOString():null as any};
+   const salvo=await db.from('integracoes_credenciais').update({credenciais:dadosCredenciais,atualizado_em:new Date().toISOString()}).eq('empresa_id',p.empresa_id).eq('provedor','pagbank').eq('pagamento_conectado',true);
+   if(salvo.error)return NextResponse.json({error:'Não foi possível atualizar a autorização PagBank'},{status:503});
+  }
+  const token=dadosCredenciais.token;
   if(!token)return NextResponse.json({error:'Credencial ausente'},{status:503});
-  const base=c?.ambiente==='producao'?'https://api.pagseguro.com':'https://sandbox.api.pagseguro.com';
+  const base=ambiente==='producao'?'https://api.pagseguro.com':'https://sandbox.api.pagseguro.com';
   const kr=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!kr.ok)return NextResponse.json({error:'Chave pública indisponível'},{status:503});
   const publicKey=(await kr.json()).public_key;
