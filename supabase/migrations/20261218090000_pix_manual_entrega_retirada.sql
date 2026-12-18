@@ -13,7 +13,7 @@ do $migration$
 declare
   definicao text;
   trecho_antigo text := $old$and tipo='retirada' and coalesce((cfg->>'pix_manual')::boolean,false)$old$;
-  trecho_novo text := $new$coalesce((cfg->>'pix_manual')::boolean,false)$new$;
+  trecho_novo text := $new$and coalesce((cfg->>'pix_manual')::boolean,false)$new$;
 begin
   definicao := pg_catalog.pg_get_functiondef(
     'public.criar_pedido_com_pagamento(uuid,boolean,jsonb)'::regprocedure

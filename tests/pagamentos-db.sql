@@ -1,9 +1,12 @@
--- Teste transacional: requer loja-fixture sem provedor configurado; não chama gateways.
+-- Execute SOMENTE em ambiente isolado com loja-fixture sem provedor configurado.
+-- Configure antes: SET test.empresa_id = '<uuid da loja-fixture>'; não chama gateways.
 begin;
 do $$
-declare emp uuid:='8333409a-a50d-4174-b8f4-0ad9253be6ec';actor uuid;prod uuid;failed boolean;j jsonb;payload jsonb;
+declare emp uuid:=nullif(current_setting('test.empresa_id',true),'')::uuid;actor uuid;prod uuid;failed boolean;j jsonb;payload jsonb;
 begin
+ if emp is null then raise exception 'Configure test.empresa_id com uma loja-fixture em ambiente isolado';end if;
  select user_id into actor from public.admin_users where empresa_id=emp limit 1;
+ if actor is null then raise exception 'Fixture requires an administrator';end if;
  perform set_config('request.jwt.claim.sub',actor::text,true);
  if exists(select 1 from public.integracoes_credenciais where empresa_id=emp and provedor in('mercado_pago','pagbank') and pagamento_conectado) then raise exception 'Fixture requires a store without configured payment';end if;
  failed:=false;begin update public.configuracoes_loja set valor=valor||'{"online":true,"pix_online":true}'::jsonb where empresa_id=emp and chave='pagamentos';exception when others then failed:=true;end;if not failed then raise exception 'Online enabled without credentials';end if;

@@ -26,12 +26,16 @@ export async function GET(req: Request) {
     }
 
     const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey, { auth: { persistSession: false } });
+    // Consome o state atomicamente antes da troca do código: duas requisições
+    // concorrentes não podem usar a mesma autorização. Em caso de falha,
+    // o administrador deve iniciar uma nova autorização.
     const { data: oauthState, error: stateError } = await db.from("oauth_estados")
-      .select("id,empresa_id")
+      .update({ usado_em: new Date().toISOString() })
       .eq("state", state)
       .eq("provedor", "pagbank")
       .is("usado_em", null)
       .gt("expira_em", new Date().toISOString())
+      .select("id,empresa_id")
       .maybeSingle();
     if (stateError || !oauthState) throw new Error("Autorização inválida ou expirada.");
 
@@ -94,12 +98,6 @@ export async function GET(req: Request) {
       configuracoes: { modo: "orders_api", oauth: true },
     }, { onConflict: "empresa_id,tipo,provedor" });
     if (activationError) throw new Error("A conta foi autorizada, mas não foi possível ativar o gateway.");
-
-    const { error: consumeError } = await db.from("oauth_estados")
-      .update({ usado_em: new Date().toISOString() })
-      .eq("id", oauthState.id)
-      .is("usado_em", null);
-    if (consumeError) throw new Error("Não foi possível concluir o estado da autorização.");
 
     destination.searchParams.set("pb", "conectado");
   } catch {

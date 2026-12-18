@@ -48,6 +48,14 @@ Configurar no ambiente do servidor (Vercel ou hospedagem):
 - `PAGBANK_ENV`: `sandbox` ou `producao`.
 - `PAGBANK_APP_URL`: URL base do painel para retorno após a autorização.
 
-A migration `20261218110000_pagbank_connect_oauth.sql` cria o RPC protegido que registra o state. A migration `20261218120000_pagbank_cartao_transparente.sql` atualiza a validação SQL para permitir cartão online com o PagBank conectado. O callback valida provedor, state, validade e uso único antes de trocar o code. O token do vendedor é salvo no servidor como `credenciais.token`, com refresh token e expiração; nunca é enviado ao navegador. O Connect exige que a URL de retorno seja idêntica à cadastrada no PagBank.
+A migration `20261218110000_pagbank_connect_oauth.sql` cria o RPC protegido que registra o state. A migration `20261218120000_pagbank_cartao_transparente.sql` atualiza a validação SQL para permitir cartão online com o PagBank conectado. O callback consome atomicamente o state válido antes de trocar o code; em caso de falha é necessário iniciar nova autorização. O token do vendedor é salvo no servidor como `credenciais.token`, com refresh token e expiração; nunca é enviado ao navegador. O Connect exige que a URL de retorno seja idêntica à cadastrada no PagBank.
 
 **A renovação automática já está conectada às rotas de PIX e webhook: quando o access token está próximo do vencimento, o backend usa o refresh token e persiste o novo par de tokens. O PagBank invalida o refresh token anterior a cada renovação; por isso, manter sempre o novo token é obrigatório. O webhook valida a assinatura ECDSA/SHA-256 sobre o corpo bruto antes de interpretar o JSON, usando o identificador `x-product-id` para localizar a conta e conferindo o pedido diretamente na API PagBank. Ainda é necessário validar o fluxo completo em Sandbox, inclusive chamadas simultâneas próximas da expiração, antes de liberar em produção.
+
+
+### Validação da branch (18/12/2026)
+
+- 25 testes automatizados de pagamentos aprovados, com chamadas ao gateway simuladas e geração real da imagem QR Code local.
+- As três migrations foram executadas em PostgreSQL local (PGlite), usando a definição atual da RPC e tabelas/serviços auxiliares simulados; aprovados PIX manual em entrega/retirada, cartão online PagBank pendente, autorização OAuth e permissões.
+- O teste SQL completo `tests/pagamentos-db.sql` requer base isolada e loja-fixture explicitamente indicada por `SET test.empresa_id`. Não executar no banco das lojas reais.
+- Ainda pendentes: credenciais Connect da plataforma, renovação concorrente do refresh token, teste real no Sandbox de autorização, chave pública, cartão/PIX e webhook. Nenhuma migration foi aplicada em produção e nenhuma cobrança real foi gerada.

@@ -32,7 +32,7 @@ export async function POST(req:Request){
   const token=dadosCredenciais.token;
   if(!token)return NextResponse.json({error:'Credencial ausente'},{status:503});
   const base=ambiente==='producao'?'https://api.pagseguro.com':'https://sandbox.api.pagseguro.com';
-  const kr=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const kr=await fetch(base+'/public-keys/webhook',{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!kr.ok)return NextResponse.json({error:'Chave pública indisponível'},{status:503});
   const publicKey=(await kr.json()).public_key;
   if(typeof publicKey!=='string')return NextResponse.json({error:'Chave inválida'},{status:503});

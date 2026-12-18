@@ -146,7 +146,7 @@ test("recusa de produção informa ambiente correto e liberação quando identif
 
 test("webhook verifica assinatura ECDSA e confirma referência e valor na API antes de marcar pago", async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  for (const caso of ["pago", "assinatura", "valor", "referencia", "pendente"]) {
+  for (const caso of ["pago", "assinatura", "valor", "referencia", "pendente", "sem-produto", "corpo-divergente"]) {
     let gravacoes = 0;
     const db = {
       from(tabela) {
@@ -168,16 +168,16 @@ test("webhook verifica assinatura ECDSA e confirma referência e valor na API an
         ...order, reference_id: caso === "referencia" ? "outro" : id,
         charges: [{ status: caso === "pendente" ? "WAITING" : "PAID", amount: { value: caso === "valor" ? 1 : 690 } }],
       }) },
-    }, { fetch: async () => ({ ok: true, json: async () => ({
+    }, { fetch: async (url) => { assert.equal(url, "https://api.pagseguro.com/public-keys/webhook"); return { ok: true, json: async () => ({
       public_key: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
-    }) }) });
-    const raw = JSON.stringify({ id: order.id, charges: [{ status: "PAID" }] });
+    }) }; } });
+    const raw = JSON.stringify({ id: caso === "corpo-divergente" ? "ORDE_outro" : order.id, charges: [{ status: "PAID" }] });
     const assinatura = crypto.sign("sha256", Buffer.from(raw), privateKey).toString("base64");
     const resposta = await route.POST(new Request("https://example.test", {
-      method: "POST", body: raw, headers: { "x-payload-signature": caso === "assinatura" ? "invalid" : assinatura },
+      method: "POST", body: raw, headers: { ...(caso === "sem-produto" ? {} : { "x-product-id": order.id }), "x-payload-signature": caso === "assinatura" ? "invalid" : assinatura },
     }));
     assert.equal(gravacoes, caso === "pago" ? 1 : 0);
-    assert.equal(resposta.status, caso === "assinatura" ? 401 : caso === "referencia" ? 409 : 200);
+    assert.equal(resposta.status, caso === "assinatura" ? 401 : caso === "sem-produto" ? 400 : ["referencia", "corpo-divergente"].includes(caso) ? 409 : 200);
   }
 });
 
@@ -279,7 +279,7 @@ test("cartão PagBank é criptografado no cliente e enviado com captura automát
       criarPedidoPagBank: async (_credentials, body, idempotencyKey) => {
         payload = body;
         assert.equal(idempotencyKey, id);
-        return { id: "ORDE_card_fixture", reference_id: id, charges: [{
+        return { id: "ORDE_card-fixture", reference_id: id, charges: [{
           status: "PAID", amount: { value: 6900 },
         }] };
       },
@@ -305,4 +305,46 @@ test("cartão PagBank é criptografado no cliente e enviado com captura automát
   assert.equal(update.status_pagamento, "pago");
   assert.equal(JSON.stringify(payload).includes("12345678909"), true);
   assert.equal(JSON.stringify(payload).includes("4111111111111111"), false);
+});
+
+test("callback PagBank consome state uma única vez antes de trocar o código", async () => {
+  let consumed = false, exchanges = 0, credentialWrites = 0;
+  const db = {
+    from(table) {
+      const q = {
+        update: () => q, select: () => q, eq: () => q, is: () => q, gt: () => q,
+        maybeSingle: async () => {
+          if (table !== "oauth_estados") return { data: null, error: null };
+          if (consumed) return { data: null, error: null };
+          consumed = true;
+          return { data: { id: "state-fixture", empresa_id: "empresa" }, error: null };
+        },
+        upsert: async () => {
+          if (table === "integracoes_credenciais") credentialWrites++;
+          return { error: null };
+        },
+      };
+      return q;
+    },
+  };
+  const route = load("app/api/integracoes/pagbank/callback/route.ts", {
+    "next/server": { NextResponse: { redirect: url => ({ url: String(url) }) } },
+    "@supabase/supabase-js": { createClient: () => db },
+  }, {
+    process: { env: {
+      SUPABASE_SERVICE_ROLE_KEY: "fixture", NEXT_PUBLIC_SUPABASE_URL: "https://fixture.supabase.co",
+      PAGBANK_CLIENT_ID: "fixture", PAGBANK_CLIENT_SECRET: "fixture",
+      PAGBANK_CONNECT_AUTH_TOKEN: "fixture", PAGBANK_REDIRECT_URI: "https://example.test/callback",
+    } },
+    fetch: async () => {
+      exchanges++;
+      assert.equal(consumed, true);
+      return { ok: true, json: async () => ({ access_token: "access", refresh_token: "refresh", expires_in: 3600 }) };
+    },
+  });
+  const url = "https://example.test/callback?code=fixture&state=" + "a".repeat(64);
+  const results = await Promise.all([route.GET(new Request(url)), route.GET(new Request(url))]);
+  assert.equal(exchanges, 1);
+  assert.equal(credentialWrites, 1);
+  assert.deepEqual(results.map(r => new URL(r.url).searchParams.get("pb")).sort(), ["conectado", "erro"]);
 });
