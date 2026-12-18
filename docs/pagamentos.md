@@ -23,7 +23,7 @@ Pedidos com `provedor_pagamento` preenchido não podem ser confirmados por essa 
 ## Estado das integrações
 
 - Mercado Pago: OAuth existente, PIX online e Checkout Pro para cartão.
-- PagBank: integração de PIX via API Order e webhook já presente no projeto com credencial configurada manualmente. O Connect/OAuth e o cartão transparente ainda dependem de implementação e homologação.
+- PagBank: PIX via API Order e webhook existentes; foi adicionada a primeira etapa do Connect/OAuth (início, state de uso único, callback e armazenamento de access/refresh token). A ativação depende de configurar as variáveis da plataforma, aplicar a migration OAuth e homologar em Sandbox. A renovação automática do refresh token e o cartão transparente ainda precisam ser concluídos antes da liberação geral.
 - Cartão transparente PagBank: requer chave pública e criptografia do cartão no navegador pelo SDK oficial, seguida de criação e pagamento do pedido no backend. Dados de cartão não podem ser armazenados no sistema.
 
 ## Migrações e testes
@@ -37,3 +37,17 @@ node --test tests/pagamentos.test.cjs tests/pagbank.test.cjs
 ```
 
 A migração deve ser aplicada primeiro em ambiente de teste. Não considerar o Connect nem o cartão PagBank liberados em produção até concluir testes de sandbox e homologação do PagBank.
+
+## PagBank Connect / OAuth
+
+Configurar no ambiente do servidor (Vercel ou hospedagem):
+
+- `PAGBANK_CLIENT_ID` e `PAGBANK_CLIENT_SECRET`: credenciais da aplicação Connect criada no PagBank.
+- `PAGBANK_CONNECT_AUTH_TOKEN`: token de autenticação da aplicação/parceiro exigido no cabeçalho Bearer pelos endpoints OAuth de troca e renovação.
+- `PAGBANK_REDIRECT_URI`: URL fixa cadastrada na aplicação PagBank, apontando para `/api/integracoes/pagbank/callback`.
+- `PAGBANK_ENV`: `sandbox` ou `producao`.
+- `PAGBANK_APP_URL`: URL base do painel para retorno após a autorização.
+
+A migration `20261218110000_pagbank_connect_oauth.sql` cria o RPC protegido que registra o state. O callback valida provedor, state, validade e uso único antes de trocar o code. O token do vendedor é salvo no servidor como `credenciais.token`, com refresh token e expiração; nunca é enviado ao navegador. O Connect exige que a URL de retorno seja idêntica à cadastrada no PagBank.
+
+**Atenção:** o callback já salva o refresh token, mas a renovação rotativa ainda deve ser integrada ao fluxo de chamadas antes de considerar o OAuth pronto para produção. O PagBank invalida o refresh token anterior a cada renovação. Não habilitar pagamentos em produção até concluir esse passo e validar Sandbox.
