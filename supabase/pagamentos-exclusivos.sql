@@ -45,7 +45,7 @@ begin
   perform 1 from public.empresas where id=new.empresa_id for update;
   pix:=coalesce((new.valor->>'pix_online')::boolean,(new.valor->>'online')::boolean,false);cartao:=coalesce((new.valor->>'cartao_online')::boolean,false);
   if (pix or cartao) and (not public.modulo_empresa_ativo(new.empresa_id,'pagamento_online') or not exists(select 1 from public.integracoes_credenciais c where c.empresa_id=new.empresa_id and c.provedor in('mercado_pago','pagbank') and c.pagamento_conectado and nullif(trim(c.credenciais->>case when c.provedor='mercado_pago' then 'access_token' else 'token' end),'') is not null)) then raise exception 'Configure Mercado Pago ou PagBank antes de ativar cartão de crédito e Pix online';end if;
-  new.valor:=coalesce(new.valor,'{}')||jsonb_build_object('pix_online',pix,'cartao_online',cartao,'online',pix or cartao,'pix_manual',false);
+  new.valor:=coalesce(new.valor,'{}')||jsonb_build_object('pix_online',pix,'cartao_online',cartao,'online',pix or cartao,'pix_manual',coalesce((new.valor->>'pix_manual')::boolean,false));
  end if;
  return new;
 end $$;
@@ -59,7 +59,7 @@ begin
  perform 1 from public.empresas where id=p_empresa_id for update;
  update public.integracoes_credenciais set pagamento_conectado=false,atualizado_em=now() where empresa_id=p_empresa_id and provedor=p_provedor;
  update public.integracoes_empresa set ativo=false where empresa_id=p_empresa_id and tipo='pagamento' and provedor=p_provedor;
- update public.configuracoes_loja set valor=valor||'{"online":false,"pix_online":false,"cartao_online":false,"pix_manual":false}'::jsonb,atualizado_em=now() where empresa_id=p_empresa_id and chave='pagamentos';
+ update public.configuracoes_loja set valor=valor||'{"online":false,"pix_online":false,"cartao_online":false}'::jsonb,atualizado_em=now() where empresa_id=p_empresa_id and chave='pagamentos';
 end $$;
 revoke all on function public.desconectar_provedor_pagamento(uuid,text) from public,anon;
 grant execute on function public.desconectar_provedor_pagamento(uuid,text) to authenticated;
@@ -71,8 +71,8 @@ begin
  select valor into cfg from public.configuracoes_loja where empresa_id=p_empresa_id and chave='pagamentos';
  if p_online then
   select s.provedor into provedor from public.status_pagamento_online(p_empresa_id) s where s.ativo;
-  if provedor is distinct from 'mercado_pago' or not ((forma='pix' and coalesce((cfg->>'pix_online')::boolean,(cfg->>'online')::boolean,false)) or (forma='cartao' and coalesce((cfg->>'cartao_online')::boolean,false))) then raise exception 'Pagamento online indisponível';end if;
- elsif not ((forma='dinheiro' and coalesce((cfg->>'dinheiro')::boolean,false)) or (forma='cartao' and coalesce((cfg->>'cartao_entrega')::boolean,false))) then raise exception 'Forma de pagamento indisponível';end if;
+  if provedor not in('mercado_pago','pagbank') or not ((forma='pix' and coalesce((cfg->>'pix_online')::boolean,(cfg->>'online')::boolean,false)) or (forma='cartao' and provedor='mercado_pago' and coalesce((cfg->>'cartao_online')::boolean,false))) then raise exception 'Pagamento online indisponível';end if;
+ elsif not ((forma='dinheiro' and coalesce((cfg->>'dinheiro')::boolean,false)) or (forma='cartao' and coalesce((cfg->>'cartao_entrega')::boolean,false)) or (forma='pix' and coalesce((cfg->>'pix_manual')::boolean,false))) then raise exception 'Forma de pagamento indisponível';end if;
  j:=public.criar_pedido(p_empresa_id,p_dados->'p_cliente',p_dados->>'p_tipo_entrega',p_dados->>'p_endereco_entrega',nullif(p_dados->>'p_horario_retirada','')::timestamptz,(p_dados->>'p_taxa_entrega')::numeric,forma,p_dados->'p_itens',coalesce((p_dados->>'p_usar_fidelidade')::boolean,false));
  if p_online then update public.pedidos set provedor_pagamento=provedor,status_pagamento='pendente' where id=(j->>'id')::uuid and empresa_id=p_empresa_id;j:=j||jsonb_build_object('provedor_pagamento',provedor);end if;
  return j;
