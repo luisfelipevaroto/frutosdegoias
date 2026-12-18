@@ -11,11 +11,6 @@ import {
 } from "@/lib/pagamentos";
 import { supabase } from "@/lib/supabase";
 import { getEmpresaAdminAtual } from "@/lib/empresa-admin";
-const PROVEDORES = [
-  ["pagamento", "paypal", "PayPal"],
-  ["pagamento", "infinitepay", "InfinitePay"],
-  ["pagamento", "stone", "Stone"],
-] as const;
 type ProvedorEntrega = "uber_direct" | "ifood" | "entrega_99" | null;
 type Pag = Pagamentos;
 type Ent = {
@@ -867,25 +862,7 @@ export default function Integracoes() {
           </Link>
         </section>
         </>}
-        {moduloPagamentoOnline && <>
-        <h2 className="mt-8 font-bold">Outros provedores de pagamento</h2>
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          {PROVEDORES.map(([tipo, provedor, nome]) => {
-            const x = item(tipo, provedor);
-            return (
-              <div
-                key={provedor}
-                className="flex items-center justify-between rounded-xl border bg-white p-4"
-              >
-                <b>{nome}</b>
-                <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs text-neutral-500">
-                  Em breve
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        </>}
+
       </div>
     </main>
   );
