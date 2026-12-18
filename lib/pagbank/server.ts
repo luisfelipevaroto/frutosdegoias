@@ -99,7 +99,8 @@ export async function renovarTokenPagBank(refreshToken: string, ambiente: PagBan
     signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || typeof data?.access_token !== "string" || typeof data?.refresh_token !== "string") {
+  if (!response.ok || typeof data?.access_token !== "string" || typeof data?.refresh_token !== "string" ||
+      !Number.isFinite(Number(data?.expires_in)) || Number(data?.expires_in) <= 0) {
     throw new PagBankApiError(response.status, "Não foi possível renovar a autorização PagBank.");
   }
   return data as PagBankOAuthTokens;
