@@ -462,7 +462,7 @@ export default function Checkout() {
       setCartao({ titular: "", numero: "", validade: "", cvv: "" });
       concluirSolicitacaoPedido(empresa!.id);
       limpar();
-      router.push(\`/pedido/\${d.numero}\`);
+      router.push(`/pedido/${d.numero}`);
       return;
     }
     if (metodo === "cartao_online") {
