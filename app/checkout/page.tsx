@@ -152,22 +152,7 @@ export default function Checkout() {
       setPagCfg(p);
       setEntCfg(ent);
       setOnline(!!p.online && mp);
-      useEffect(() => {
-    if (metodo !== "cartao_online" || provedorOnline !== "pagbank" || !empresa?.id) return;
-    let ativo = true;
-    setPbKeyLoading(true);
-    setPbKeyError("");
-    fetch(`/api/pagamentos/pagbank/chave-publica?empresaId=${encodeURIComponent(empresa.id)}`)
-      .then(async response => {
-        const data = await response.json();
-        if (!response.ok || !data.publicKey) throw new Error(data.error || "Não foi possível preparar o cartão.");
-        if (ativo) setPbPublicKey(data.publicKey);
-      })
-      .catch(error => { if (ativo) setPbKeyError(error.message || "Falha ao carregar chave pública PagBank."); })
-      .finally(() => { if (ativo) setPbKeyLoading(false); });
-    return () => { ativo = false; };
-  }, [metodo, provedorOnline, empresa?.id]);
-  const temEntrega = !!(
+      const temEntrega = !!(
         ent.propria ||
         ent.uber_direct ||
         ent.ifood ||
@@ -181,7 +166,7 @@ export default function Checkout() {
             : "entrega",
       );
       if (p.pix_online && mp) setMetodo("pix_online");
-      else if (p.cartao_online && provider === "mercado_pago")
+      else if (p.cartao_online && (provider === "mercado_pago" || provider === "pagbank"))
         setMetodo("cartao_online");
       else if (p.pix_manual) setMetodo("pix");
       else if (p.cartao_entrega) setMetodo("cartao");
@@ -202,6 +187,21 @@ export default function Checkout() {
       } catch {}
     });
   }, []);
+  useEffect(() => {
+    if (metodo !== "cartao_online" || provedorOnline !== "pagbank" || !empresa?.id) return;
+    let ativo = true;
+    setPbKeyLoading(true);
+    setPbKeyError("");
+    fetch(`/api/pagamentos/pagbank/chave-publica?empresaId=${encodeURIComponent(empresa.id)}`)
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok || !data.publicKey) throw new Error(data.error || "Não foi possível preparar o cartão.");
+        if (ativo) setPbPublicKey(data.publicKey);
+      })
+      .catch(error => { if (ativo) setPbKeyError(error.message || "Falha ao carregar chave pública PagBank."); })
+      .finally(() => { if (ativo) setPbKeyLoading(false); });
+    return () => { ativo = false; };
+  }, [metodo, provedorOnline, empresa?.id]);
   const temEntrega = !!(
     entCfg.propria ||
     entCfg.uber_direct ||
@@ -448,12 +448,6 @@ export default function Checkout() {
       limpar();
       router.push(`/pedido/${d.numero}`);
       return;
-    }
-    if (metodo === "cartao_online" && d.provedor_pagamento === "pagbank") {
-      setEnviando(false);
-      return setErro(
-        "Cartão PagBank ainda não disponível. Selecione PIX online.",
-      );
     }
     if (metodo === "cartao_online" && d.provedor_pagamento === "pagbank") {
       const cr = await fetch("/api/pagamentos/pagbank/cartao", {
