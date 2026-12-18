@@ -707,6 +707,9 @@ export default function Integracoes() {
                 {pagamentoConectado === "pagbank" ? "Atualizar conexão PagBank" : "Conectar minha conta PagBank"}
               </button>
               <p className="mt-3 text-xs text-neutral-500">
+                O ambiente usado pelo botão OAuth é definido por PAGBANK_ENV no servidor. O seletor abaixo vale somente para credenciais manuais legadas.
+              </p>
+              <p className="mt-2 text-xs text-neutral-500">
                 Alternativamente, mantenha a configuração manual abaixo para tokens de API legados.
               </p>
               <fieldset
