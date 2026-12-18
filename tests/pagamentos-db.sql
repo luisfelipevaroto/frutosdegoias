@@ -23,6 +23,10 @@ begin
  if not exists(select 1 from public.integracoes_credenciais where empresa_id=emp and provedor='mercado_pago' and not pagamento_conectado) then raise exception 'History credential erased';end if;
  perform public.salvar_credencial_pagamento(emp,'pagbank','teste','{"token":"test_only_not_real"}');
  failed:=false;begin perform public.salvar_credencial_pagamento(emp,'mercado_pago','teste','{"access_token":"test_only_not_real"}');exception when others then if SQLERRM not like 'Desconecte%' then raise;end if;failed:=true;end;if not failed then raise exception 'Reverse exclusivity failed';end if;
-end $$;
+ insert into public.integracoes_empresa(empresa_id,tipo,provedor,ativo,configuracoes) values(emp,'pagamento','pagbank',true,'{}') on conflict(empresa_id,tipo,provedor) do update set ativo=true;
+ update public.configuracoes_loja set valor=valor||'{"pix_online":false,"cartao_online":true}'::jsonb where empresa_id=emp and chave='pagamentos';
+ j:=public.criar_pedido_com_pagamento(emp,true,payload);
+ if not exists(select 1 from public.pedidos where id=(j->>'id')::uuid and provedor_pagamento='pagbank' and forma_pagamento='cartao' and status_pagamento='pendente') then raise exception 'PagBank online credit order not atomically pending';end if;
+end $;
 rollback;
-select 'PASS: exclusivity, configuration prerequisites, independent methods, atomic pending order and disconnect; all fixtures rolled back' as result;
+select 'PASS: exclusivity, configuration prerequisites, independent methods, atomic pending order and disconnect; including PagBank credit order; all fixtures rolled back' as result;
