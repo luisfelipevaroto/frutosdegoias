@@ -71,7 +71,7 @@ begin
  select valor into cfg from public.configuracoes_loja where empresa_id=p_empresa_id and chave='pagamentos';
  if p_online then
   select s.provedor into provedor from public.status_pagamento_online(p_empresa_id) s where s.ativo;
-  if provedor not in('mercado_pago','pagbank') or not ((forma='pix' and coalesce((cfg->>'pix_online')::boolean,(cfg->>'online')::boolean,false)) or (forma='cartao' and provedor='mercado_pago' and coalesce((cfg->>'cartao_online')::boolean,false))) then raise exception 'Pagamento online indisponível';end if;
+  if provedor not in('mercado_pago','pagbank') or not ((forma='pix' and coalesce((cfg->>'pix_online')::boolean,(cfg->>'online')::boolean,false)) or (forma='cartao' and coalesce((cfg->>'cartao_online')::boolean,false))) then raise exception 'Pagamento online indisponível';end if;
  elsif not ((forma='dinheiro' and coalesce((cfg->>'dinheiro')::boolean,false)) or (forma='cartao' and coalesce((cfg->>'cartao_entrega')::boolean,false)) or (forma='pix' and coalesce((cfg->>'pix_manual')::boolean,false))) then raise exception 'Forma de pagamento indisponível';end if;
  j:=public.criar_pedido(p_empresa_id,p_dados->'p_cliente',p_dados->>'p_tipo_entrega',p_dados->>'p_endereco_entrega',nullif(p_dados->>'p_horario_retirada','')::timestamptz,(p_dados->>'p_taxa_entrega')::numeric,forma,p_dados->'p_itens',coalesce((p_dados->>'p_usar_fidelidade')::boolean,false));
  if p_online then update public.pedidos set provedor_pagamento=provedor,status_pagamento='pendente' where id=(j->>'id')::uuid and empresa_id=p_empresa_id;j:=j||jsonb_build_object('provedor_pagamento',provedor);end if;
