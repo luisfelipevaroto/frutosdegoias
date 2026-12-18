@@ -225,6 +225,27 @@ export default function PainelPedidos() {
     )?.trim();
     if (motivo) await mudar(p, "cancelado", motivo);
   }
+
+  async function confirmarPagamentoManual(p: any) {
+    if (!window.confirm("Confirma que recebeu o pagamento deste pedido? Confira o recebimento antes de continuar.")) return;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      setErro("Entre novamente no painel.");
+      return;
+    }
+    const resposta = await fetch("/api/admin/pedidos/confirmar-pagamento", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+      body: JSON.stringify({ empresaId, pedidoId: p.id }),
+    });
+    const resultado = await resposta.json();
+    if (!resposta.ok) {
+      setErro(resultado.error || "Não foi possível confirmar o recebimento.");
+      return;
+    }
+    if (detalhe?.id === p.id) setDetalhe({ ...detalhe, status_pagamento: "pago" });
+    await carregar(empresaId);
+  }
   const hoje = useMemo(
       () =>
         pedidos.filter(
@@ -410,6 +431,19 @@ export default function PainelPedidos() {
               <span>Total</span>
               <span>{brl(detalhe.valor_total)}</span>
             </div>
+            {!detalhe.provedor_pagamento && detalhe.status_pagamento === "pendente" && detalhe.status_pedido !== "cancelado" && (
+              <button
+                onClick={() => confirmarPagamentoManual(detalhe)}
+                className="mt-3 w-full rounded-lg bg-emerald-700 py-3 text-sm font-bold text-white"
+              >
+                Confirmar recebimento presencial
+              </button>
+            )}
+            {!detalhe.provedor_pagamento && detalhe.status_pagamento === "pago" && (
+              <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">
+                Recebimento confirmado manualmente
+              </p>
+            )}
             {!["entregue", "cancelado"].includes(detalhe.status_pedido) && (
               <button
                 onClick={() => cancelar(detalhe)}
@@ -461,6 +495,9 @@ function CardPedido({ p, abrir, mudar, status, entrega }: any) {
         Pagamento: {rotuloPagamento(p)}
         {p.origem_pedido === "pdv" ? " · PDV" : ""}
       </p>
+      {!p.provedor_pagamento && p.status_pagamento === "pendente" && (
+        <p className="mt-1 text-xs font-bold text-amber-700">Aguardando conferência do recebimento</p>
+      )}
       <button
         onClick={() => abrir(p)}
         className="mt-3 w-full rounded-lg border py-2 text-sm font-semibold"
