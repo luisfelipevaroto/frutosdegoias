@@ -1,5 +1,6 @@
 "use client";
 import ProducaoLoja from "@/components/ProducaoLoja";
+import Script from "next/script";
 import { freteGratisAplicavel, normalizarEntrega } from "@/lib/regras-entrega";
 import {
   chavePedidoCliente,
@@ -104,6 +105,10 @@ export default function Checkout() {
     [erro, setErro] = useState(""),
     [configCarregada, setConfigCarregada] = useState(false),
     [pix, setPix] = useState<any>(null),
+    [pbPublicKey, setPbPublicKey] = useState(""),
+    [pbKeyLoading, setPbKeyLoading] = useState(false),
+    [pbKeyError, setPbKeyError] = useState(""),
+    [cartao, setCartao] = useState({ titular: "", numero: "", validade: "", cvv: "" }),
     [uberQuote, setUberQuote] = useState<UberQuote | null>(null),
     [cotandoUber, setCotandoUber] = useState(false);
   useEffect(() => {
@@ -147,7 +152,22 @@ export default function Checkout() {
       setPagCfg(p);
       setEntCfg(ent);
       setOnline(!!p.online && mp);
-      const temEntrega = !!(
+      useEffect(() => {
+    if (metodo !== "cartao_online" || provedorOnline !== "pagbank" || !empresa?.id) return;
+    let ativo = true;
+    setPbKeyLoading(true);
+    setPbKeyError("");
+    fetch(`/api/pagamentos/pagbank/chave-publica?empresaId=${encodeURIComponent(empresa.id)}`)
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok || !data.publicKey) throw new Error(data.error || "Não foi possível preparar o cartão.");
+        if (ativo) setPbPublicKey(data.publicKey);
+      })
+      .catch(error => { if (ativo) setPbKeyError(error.message || "Falha ao carregar chave pública PagBank."); })
+      .finally(() => { if (ativo) setPbKeyLoading(false); });
+    return () => { ativo = false; };
+  }, [metodo, provedorOnline, empresa?.id]);
+  const temEntrega = !!(
         ent.propria ||
         ent.uber_direct ||
         ent.ifood ||
@@ -190,7 +210,7 @@ export default function Checkout() {
   );
   const temRetirada = entCfg.retirada !== false;
   const formas: Metodo[] = [
-    ...(online && provedorOnline === "mercado_pago" && pagCfg.cartao_online
+    ...(online && (provedorOnline === "mercado_pago" || provedorOnline === "pagbank") && pagCfg.cartao_online
       ? ["cartao_online" as Metodo]
       : []),
     ...(online && pagCfg.pix_online ? ["pix_online" as Metodo] : []),
@@ -342,7 +362,7 @@ export default function Checkout() {
       return setErro("A cotação do Uber envio expirou. Calcule novamente.");
     if (!formas.includes(metodo))
       return setErro("Selecione uma forma de pagamento.");
-    if (metodo === "pix_online" && !/^\S+@\S+\.\S+$/.test(email))
+    if ((metodo === "pix_online" || (metodo === "cartao_online" && provedorOnline === "pagbank")) && !/^\S+@\S+\.\S+$/.test(email))
       return setErro("Informe um e-mail válido para gerar o PIX.");
     if (metodo === "dinheiro" && precisaTroco && Number(trocoPara) <= total)
       return setErro(
@@ -350,6 +370,32 @@ export default function Checkout() {
       );
     const cl = await garantirCliente();
     if (!cl) return;
+    let encryptedCard: string | null = null;
+    if (metodo === "cartao_online" && provedorOnline === "pagbank") {
+      if (!pbPublicKey || pbKeyLoading || pbKeyError) return setErro(pbKeyError || "Aguarde a preparação segura do cartão.");
+      const sdk = (window as any).PagSeguro;
+      if (!sdk?.encryptCard) return setErro("O recurso seguro de cartão PagBank ainda está carregando. Tente novamente.");
+      const validade = cartao.validade.replace(/\s/g, "");
+      const [mes, ano] = validade.split("/");
+      const numero = cartao.numero.replace(/\D/g, "");
+      const cvv = cartao.cvv.replace(/\D/g, "");
+      if (cartao.titular.trim().length < 3 || numero.length < 13 || numero.length > 19 ||
+          !/^([0][1-9]|1[0-2])\/[0-9]{4}$/.test(validade) || cvv.length < 3 || cvv.length > 4) {
+        return setErro("Confira o nome do titular, número, validade e código de segurança do cartão.");
+      }
+      const criptografia = sdk.encryptCard({
+        publicKey: pbPublicKey,
+        holder: cartao.titular.trim(),
+        number: numero,
+        expMonth: mes,
+        expYear: ano,
+        securityCode: cvv,
+      });
+      if (criptografia?.hasErrors || typeof criptografia?.encryptedCard !== "string") {
+        return setErro("Não foi possível criptografar o cartão. Confira os dados informados.");
+      }
+      encryptedCard = criptografia.encryptedCard;
+    }
     setEnviando(true);
     setErro("");
     const pagamento: FormaPagamento =
@@ -408,6 +454,21 @@ export default function Checkout() {
       return setErro(
         "Cartão PagBank ainda não disponível. Selecione PIX online.",
       );
+    }
+    if (metodo === "cartao_online" && d.provedor_pagamento === "pagbank") {
+      const cr = await fetch("/api/pagamentos/pagbank/cartao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pedidoId: d.id, email, encryptedCard, holder: cartao.titular.trim(), installments: 1 }),
+      });
+      const cd = await cr.json();
+      setEnviando(false);
+      if (!cr.ok) return setErro(cd.error || "Não foi possível processar o cartão PagBank.");
+      setCartao({ titular: "", numero: "", validade: "", cvv: "" });
+      concluirSolicitacaoPedido(empresa!.id);
+      limpar();
+      router.push(\`/pedido/\${d.numero}\`);
+      return;
     }
     if (metodo === "cartao_online") {
       const cr = await fetch("/api/pagamentos/mercado-pago", {
@@ -510,6 +571,8 @@ export default function Checkout() {
       </main>
     );
   return (
+    <>
+    <Script src="https://assets.pagseguro.com.br/checkout-sdk-js/rc/dist/browser/pagseguro.min.js" strategy="afterInteractive" />
     <main className="mx-auto max-w-md p-4 pb-24">
       <h1 className="mb-4 text-lg font-bold">Finalizar pedido</h1>
       {!cliente ? (
@@ -722,19 +785,27 @@ export default function Checkout() {
               : "Você pagará por PIX ao receber o pedido. A equipe confirmará o recebimento manualmente."}
         </p>
       )}
-      {metodo === "pix_online" && (
+      {(metodo === "pix_online" || (metodo === "cartao_online" && provedorOnline === "pagbank")) && (
         <div className="mb-4">
-          <label className="mb-1 block text-xs text-neutral-500">
-            E-mail para o pagamento
-          </label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="seu@email.com"
-            className="w-full rounded-lg border px-3 py-2"
-          />
+          <label className="mb-1 block text-xs text-neutral-500">E-mail para o pagamento</label>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" className="w-full rounded-lg border px-3 py-2" />
         </div>
+      )}
+      {metodo === "cartao_online" && provedorOnline === "pagbank" && (
+        <section className="mb-4 rounded-xl border bg-white p-4">
+          <h2 className="font-semibold">Cartão de crédito</h2>
+          <p className="mt-1 text-xs text-neutral-500">Os dados são criptografados no navegador pelo SDK PagBank e não são armazenados pela loja.</p>
+          {pbKeyLoading && <p className="mt-3 text-sm text-neutral-500">Preparando pagamento seguro...</p>}
+          {pbKeyError && <p className="mt-3 text-sm text-red-700">{pbKeyError}</p>}
+          <div className="mt-3 grid gap-2">
+            <input value={cartao.titular} onChange={e => setCartao({...cartao,titular:e.target.value})} autoComplete="cc-name" placeholder="Nome impresso no cartão" className="rounded-lg border px-3 py-2" />
+            <input value={cartao.numero} onChange={e => setCartao({...cartao,numero:e.target.value})} inputMode="numeric" autoComplete="cc-number" placeholder="Número do cartão" className="rounded-lg border px-3 py-2" />
+            <div className="grid grid-cols-2 gap-2">
+              <input value={cartao.validade} onChange={e => setCartao({...cartao,validade:e.target.value})} inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AAAA" maxLength={7} className="rounded-lg border px-3 py-2" />
+              <input value={cartao.cvv} onChange={e => setCartao({...cartao,cvv:e.target.value})} inputMode="numeric" autoComplete="cc-csc" placeholder="CVV" maxLength={4} className="rounded-lg border px-3 py-2" />
+            </div>
+          </div>
+        </section>
       )}
       {metodo === "dinheiro" && (
         <div className="mb-4 rounded-xl border bg-white p-4">
@@ -856,5 +927,6 @@ export default function Checkout() {
               : "Confirmar pedido"}
       </button>
     </main>
+    </>
   );
 }
