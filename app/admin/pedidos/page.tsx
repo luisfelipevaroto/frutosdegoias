@@ -227,7 +227,7 @@ export default function PainelPedidos() {
   }
 
   async function confirmarPagamentoManual(p: any) {
-    if (!window.confirm("Confirma que recebeu o pagamento deste pedido? Confira o PIX ou dinheiro antes de continuar.")) return;
+    if (!window.confirm("Confirma que recebeu o pagamento deste pedido? Confira o recebimento antes de continuar.")) return;
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
       setErro("Entre novamente no painel.");
@@ -436,7 +436,7 @@ export default function PainelPedidos() {
                 onClick={() => confirmarPagamentoManual(detalhe)}
                 className="mt-3 w-full rounded-lg bg-emerald-700 py-3 text-sm font-bold text-white"
               >
-                Confirmar recebimento de PIX / dinheiro
+                Confirmar recebimento presencial
               </button>
             )}
             {!detalhe.provedor_pagamento && detalhe.status_pagamento === "pago" && (
