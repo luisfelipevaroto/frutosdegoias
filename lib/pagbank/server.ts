@@ -1,6 +1,6 @@
 /**
  * Cliente server-side isolado do PagBank.
- * Nenhuma rota de checkout usa este módulo até a ativação explícita do provedor.
+ * Usado exclusivamente por rotas server-side; nunca importe em componentes client-side.
  * Nunca importe em componentes client-side.
  */
 export type PagBankAmbiente = "sandbox" | "producao";
@@ -27,7 +27,7 @@ export async function pagBankRequest<T>(
   if (!credenciais.token?.trim()) throw new Error("Token PagBank não configurado");
   if (!Object.prototype.hasOwnProperty.call(BASES, credenciais.ambiente))
     throw new Error("Ambiente PagBank inválido");
-  if (!/^\/(orders|charges)(\/[-a-zA-Z0-9_]+)*$/.test(caminho))
+  if (!/^\/(orders|charges|public-keys)(\/[-a-zA-Z0-9_]+)*$/.test(caminho))
     throw new Error("Caminho PagBank não permitido");
   const headers: Record<string, string> = {
     Authorization: `Bearer ${credenciais.token}`,
@@ -67,4 +67,58 @@ export function criarPedidoPagBank<T = unknown>(credenciais: PagBankCredenciais,
 export function consultarPedidoPagBank<T = unknown>(credenciais: PagBankCredenciais, id: string) {
   if (!/^ORDE_[a-zA-Z0-9-]+$/.test(id)) throw new Error("ID de pedido PagBank inválido");
   return pagBankRequest<T>(credenciais, `/orders/${id}`);
+}
+
+
+export type PagBankOAuthTokens = {
+  access_token: string;
+  refresh_token: string;
+  expires_in?: number;
+  token_type?: string;
+  scope?: string;
+};
+
+export async function renovarTokenPagBank(refreshToken: string, ambiente: PagBankAmbiente): Promise<PagBankOAuthTokens> {
+  const clientId = process.env.PAGBANK_CLIENT_ID;
+  const clientSecret = process.env.PAGBANK_CLIENT_SECRET;
+  const platformToken = process.env.PAGBANK_CONNECT_AUTH_TOKEN;
+  if (!refreshToken || !clientId || !clientSecret || !platformToken) {
+    throw new Error("Credenciais da plataforma PagBank Connect incompletas.");
+  }
+  const response = await fetch(`${BASES[ambiente]}/oauth2/refresh`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${platformToken}`,
+      X_CLIENT_ID: clientId,
+      X_CLIENT_SECRET: clientSecret,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ grant_type: "refresh_token", refresh_token: refreshToken }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.access_token !== "string" || typeof data?.refresh_token !== "string") {
+    throw new PagBankApiError(response.status, "Não foi possível renovar a autorização PagBank.");
+  }
+  return data as PagBankOAuthTokens;
+}
+
+
+export async function obterChavePublicaCartaoPagBank(credenciais: PagBankCredenciais): Promise<string> {
+  try {
+    const existente = await pagBankRequest<{ public_key?: string }>(credenciais, "/public-keys/card");
+    if (typeof existente.public_key === "string" && existente.public_key.trim()) return existente.public_key;
+  } catch (erro) {
+    if (!(erro instanceof PagBankApiError) || erro.status !== 404) throw erro;
+  }
+  const criada = await pagBankRequest<{ public_key?: string }>(credenciais, "/public-keys", {
+    method: "POST",
+    body: { type: "card" },
+  });
+  if (typeof criada.public_key !== "string" || !criada.public_key.trim()) {
+    throw new Error("PagBank não retornou a chave pública de cartão.");
+  }
+  return criada.public_key;
 }

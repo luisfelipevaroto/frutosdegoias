@@ -187,6 +187,9 @@ export default function Integracoes() {
     setEnt(ev);
   }
   useEffect(() => {
+    const retorno = new URLSearchParams(window.location.search).get("pb");
+    if (retorno === "conectado") setMsg("Conta PagBank conectada com sucesso.");
+    if (retorno === "erro") setMsg("Não foi possível conectar a conta PagBank. Confira as credenciais da plataforma e tente novamente.");
     void carregar();
     const atualizar = async () => {
       const { data: { user } } = await supabase.auth.getUser();
@@ -352,6 +355,26 @@ export default function Integracoes() {
     const d = await r.json();
     if (!r.ok) return setMsg(d.error || "Não foi possível iniciar a conexão.");
     window.location.href = d.url;
+  }
+  async function conectarPagBank() {
+    if (pagamentoConectado === "mercado_pago")
+      return setMsg("Desconecte Mercado Pago antes de conectar PagBank.");
+    if (!moduloPagamentoOnline)
+      return setMsg("Pagamento online não está liberado para esta empresa.");
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return setMsg("Sessão administrativa expirada.");
+    setMsg("Abrindo autorização segura do PagBank...");
+    const response = await fetch("/api/integracoes/pagbank/conectar", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ empresaId }),
+    });
+    const data = await response.json();
+    if (!response.ok) return setMsg(data.error || "Não foi possível iniciar a conexão PagBank.");
+    window.location.href = data.url;
   }
   async function salvarPagBank() {
     if (pagamentoConectado === "mercado_pago")
@@ -673,7 +696,18 @@ export default function Integracoes() {
                 </span>
               </div>
               <p className="mt-2 text-xs text-neutral-500">
-                A integração PagBank no checkout ainda está pendente.
+                Conecte a conta PagBank da empresa com autorização oficial. A conexão usa o ambiente configurado para a aplicação da plataforma.
+              </p>
+              <button
+                type="button"
+                onClick={conectarPagBank}
+                disabled={pagamentoConectado === "mercado_pago"}
+                className="mt-3 w-full rounded-lg bg-brand-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {pagamentoConectado === "pagbank" ? "Atualizar conexão PagBank" : "Conectar minha conta PagBank"}
+              </button>
+              <p className="mt-3 text-xs text-neutral-500">
+                Alternativamente, mantenha a configuração manual abaixo para tokens de API legados.
               </p>
               <fieldset
                 disabled={pagamentoConectado === "mercado_pago" || salvandoPb}

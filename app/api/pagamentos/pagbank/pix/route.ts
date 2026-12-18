@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { toDataURL } from "qrcode";
-import { criarPedidoPagBank, consultarPedidoPagBank, PagBankApiError } from "@/lib/pagbank/server";
+import { criarPedidoPagBank, consultarPedidoPagBank, renovarTokenPagBank, PagBankApiError } from "@/lib/pagbank/server";
 import { pagamentoPermitido } from "@/lib/pagamentos";
 
 export const runtime = "nodejs";
@@ -36,7 +36,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "PagBank não está ativo." }, { status: 409 });
     }
     ambiente = credencial.data.ambiente === "producao" ? "producao" : "sandbox";
-    const token = (credencial.data.credenciais as { token?: string })?.token?.trim();
+    let dadosCredenciais = (credencial.data.credenciais || {}) as {
+      token?: string; refresh_token?: string; expires_at?: string; oauth?: boolean;
+    };
+    if (dadosCredenciais.oauth && dadosCredenciais.refresh_token && dadosCredenciais.expires_at &&
+        Date.parse(dadosCredenciais.expires_at) <= Date.now() + 120000) {
+      const renovados = await renovarTokenPagBank(dadosCredenciais.refresh_token, ambiente);
+      const expiresIn = Number(renovados.expires_in);
+      dadosCredenciais = {
+        ...dadosCredenciais,
+        token: renovados.access_token,
+        refresh_token: renovados.refresh_token,
+        expires_at: Number.isFinite(expiresIn) && expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null as any,
+      };
+      const salvo = await db.from("integracoes_credenciais")
+        .update({ credenciais: dadosCredenciais, atualizado_em: new Date().toISOString() })
+        .eq("empresa_id", pedido.empresa_id).eq("provedor", "pagbank").eq("pagamento_conectado", true);
+      if (salvo.error) return NextResponse.json({ error: "Não foi possível atualizar a autorização PagBank. Tente novamente." }, { status: 503 });
+    }
+    const token = dadosCredenciais.token?.trim();
     if (!token) return NextResponse.json({ error: "Credencial não configurada." }, { status: 503 });
     const credenciais = { token, ambiente };
     const valor = Math.round(Number(pedido.valor_total) * 100);

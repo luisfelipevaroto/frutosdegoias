@@ -1,13 +1,53 @@
 # Provedor e formas de pagamento
 
-Cada empresa pode configurar Mercado Pago ou PagBank, apenas um por vez. A restrição é aplicada no cadastro de credenciais, no banco, na configuração manual e na autorização OAuth. Para trocar, desconectar o atual pelo painel. Credenciais desconectadas são preservadas para conciliar pagamentos anteriores e deixam de habilitar novos pagamentos.
+Cada empresa pode configurar Mercado Pago ou PagBank, apenas um gateway online ativo por vez. A exclusividade é aplicada no banco e no backend. Trocar ou desconectar um gateway não apaga o histórico de pedidos nem as referências de cobranças anteriores.
 
-Formas do painel: Dinheiro, Cartão na entrega, Cartão de crédito (online) e Pix (online). Os dois controles online são independentes e exigem o módulo de pagamento online e credenciais de um dos provedores configuradas. Pix manual foi removido. A configuração antiga `online:true` corresponde a Pix online; cartão online começa desativado e pode ser habilitado pelo responsável.
+## Formas de pagamento
 
-O checkout só oferece métodos habilitados e disponíveis. Mercado Pago aceita Pix pela rota existente e cartão pelo Checkout Pro, com exclusão de formas diferentes de crédito. Pedidos online são criados como pendentes em uma única transação para não aparecerem no painel como compras offline antes do pagamento. Endpoints de cobrança verificam novamente configuração, método e provedor antes de chamar o gateway.
+O painel controla quais métodos aparecem no checkout:
 
-PagBank ainda possui somente cadastro de credenciais e cliente de API; o checkout PagBank continua pendente. O painel mostra essa condição. Esta alteração não implementa cobrança PagBank nem força o uso de credenciais de produção. Nenhuma cobrança real é realizada nos testes.
+- **PIX online:** cobrança criada pelo gateway conectado, com QR Code/copia e cola e confirmação automática por webhook.
+- **Cartão online:** pagamento transparente dentro do checkout, quando o gateway e sua integração estiverem habilitados.
+- **PIX manual:** intenção de pagamento presencial, disponível para entrega ou retirada. Não cria cobrança, QR Code, código copia e cola ou transação no gateway. O pedido fica pendente até a equipe conferir o recebimento e confirmar no painel.
+- **Dinheiro:** pagamento presencial, com opção de informar troco.
+- **Cartão presencial:** pagamento na entrega ou no balcão, conforme configuração.
 
-Aplicar `supabase/pagamentos-exclusivos.sql` antes de publicar esta versão no ambiente correspondente. Migração aplicada em produção nesta etapa; piloto não foi migrado. As funções de conexão/desconexão são administrativas; a criação de pedidos usa uma função exclusiva do servidor.
+PIX manual e dinheiro são métodos presenciais e independem do gateway conectado. O backend valida a configuração da empresa no momento da criação do pedido; não confia apenas nas opções exibidas no navegador.
 
-No PDV, pagamentos offline são Dinheiro e Cartão na entrega. Pagamentos online devem usar o checkout da loja, evitando registrar um Pix manual como se fosse um Pix do gateway.
+## Confirmação manual
+
+O painel de pedidos apresenta a indicação de recebimento pendente para pedidos presenciais. Um operador autorizado pode confirmar o recebimento após conferir o pagamento. A operação registra o status, data/hora e usuário responsável nos campos `pagamento_confirmado_em` e `pagamento_confirmado_por`.
+
+Pedidos com `provedor_pagamento` preenchido não podem ser confirmados por essa ação manual: pagamentos online dependem da confirmação autenticada do gateway.
+
+## Estado das integrações
+
+- Mercado Pago: OAuth existente, PIX online e Checkout Pro para cartão.
+- PagBank: PIX via API Order e webhook existentes; foi implementado o Connect/OAuth, com state de uso único, callback, armazenamento server-side e renovação do par de tokens. O checkout transparente de cartão foi implementado com chave pública, criptografia no navegador e captura automática pela API Order. A ativação depende de configurar as variáveis da plataforma, aplicar as migrations e homologar em Sandbox.
+- Cartão transparente PagBank: a chave pública é consultada/criada no backend e os dados do cartão são criptografados no navegador pelo SDK oficial. O backend recebe somente o cartão criptografado, cria o pedido e solicita captura automática. Dados de cartão não são armazenados no sistema.
+
+## Migrações e testes
+
+Aplicar as migrations `20261218090000_pix_manual_entrega_retirada.sql`, `20261218110000_pagbank_connect_oauth.sql` e `20261218120000_pagbank_cartao_transparente.sql` antes de publicar. Elas ampliam PIX manual, criam o state OAuth e liberam cartão PagBank na RPC de criação de pedidos.
+
+Executar:
+
+```bash
+node --test tests/pagamentos.test.cjs tests/pagbank.test.cjs
+```
+
+A migração deve ser aplicada primeiro em ambiente de teste. Não considerar o Connect nem o cartão PagBank liberados em produção até concluir testes de sandbox e homologação do PagBank.
+
+## PagBank Connect / OAuth
+
+Configurar no ambiente do servidor (Vercel ou hospedagem):
+
+- `PAGBANK_CLIENT_ID` e `PAGBANK_CLIENT_SECRET`: credenciais da aplicação Connect criada no PagBank.
+- `PAGBANK_CONNECT_AUTH_TOKEN`: token de autenticação da aplicação/parceiro exigido no cabeçalho Bearer pelos endpoints OAuth de troca e renovação.
+- `PAGBANK_REDIRECT_URI`: URL fixa cadastrada na aplicação PagBank, apontando para `/api/integracoes/pagbank/callback`.
+- `PAGBANK_ENV`: `sandbox` ou `producao`.
+- `PAGBANK_APP_URL`: URL base do painel para retorno após a autorização.
+
+A migration `20261218110000_pagbank_connect_oauth.sql` cria o RPC protegido que registra o state. A migration `20261218120000_pagbank_cartao_transparente.sql` atualiza a validação SQL para permitir cartão online com o PagBank conectado. O callback valida provedor, state, validade e uso único antes de trocar o code. O token do vendedor é salvo no servidor como `credenciais.token`, com refresh token e expiração; nunca é enviado ao navegador. O Connect exige que a URL de retorno seja idêntica à cadastrada no PagBank.
+
+**A renovação automática já está conectada às rotas de PIX e webhook: quando o access token está próximo do vencimento, o backend usa o refresh token e persiste o novo par de tokens. O PagBank invalida o refresh token anterior a cada renovação; por isso, manter sempre o novo token é obrigatório. Ainda é necessário validar o fluxo completo em Sandbox, inclusive chamadas simultâneas próximas da expiração, antes de liberar em produção.
