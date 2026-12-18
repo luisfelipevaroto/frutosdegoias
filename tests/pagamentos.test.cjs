@@ -35,3 +35,26 @@ test('painel identifica PIX manual como pagamento presencial, sem prometer QR Co
   assert.ok(html.includes('PIX manual na entrega ou retirada'));
   assert.ok(html.includes('nenhuma cobrança é gerada pelo sistema'));
 });
+
+
+test('endpoint confirma recebimento presencial e grava usuário e horário',async()=>{
+  let atualizado=null;
+  const pedido={id:'8333409a-a50d-4174-b8f4-0ad9253be6ec',empresa_id:'tenant',forma_pagamento:'pix',provedor_pagamento:null,status_pagamento:'pendente',status_pedido:'recebido'};
+  const db={from:()=>{let update=null;const q={select:()=>q,eq:()=>q,is:()=>q,maybeSingle:async()=>({data:update?{id:pedido.id}:pedido,error:null}),update:v=>{update=v;atualizado=v;return q}};return q;}};
+  const route=load('app/api/admin/pedidos/confirmar-pagamento/route.ts',{'next/server':{NextResponse:ResponseMock},'@/lib/admin-server':{autorizarEmpresa:async()=>({db,userId:'admin-user'})}});
+  const resposta=await route.POST(new Request('https://example.test',{method:'POST',body:JSON.stringify({empresaId:'tenant',pedidoId:pedido.id})}));
+  assert.equal(resposta.status,200);
+  assert.equal(atualizado.status_pagamento,'pago');
+  assert.equal(atualizado.pagamento_confirmado_por,'admin-user');
+  assert.ok(typeof atualizado.pagamento_confirmado_em==='string');
+});
+
+test('endpoint não permite confirmação manual de pagamentos online',async()=>{
+  const pedido={id:'8333409a-a50d-4174-b8f4-0ad9253be6ec',empresa_id:'tenant',forma_pagamento:'pix',provedor_pagamento:'pagbank',status_pagamento:'pendente',status_pedido:'recebido'};
+  let updates=0;
+  const db={from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,maybeSingle:async()=>({data:pedido,error:null}),update:()=>{updates++;return q}};return q;}};
+  const route=load('app/api/admin/pedidos/confirmar-pagamento/route.ts',{'next/server':{NextResponse:ResponseMock},'@/lib/admin-server':{autorizarEmpresa:async()=>({db,userId:'admin-user'})}});
+  const resposta=await route.POST(new Request('https://example.test',{method:'POST',body:JSON.stringify({empresaId:'tenant',pedidoId:pedido.id})}));
+  assert.equal(resposta.status,409);
+  assert.equal(updates,0);
+});
