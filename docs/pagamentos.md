@@ -24,7 +24,7 @@ Pedidos com `provedor_pagamento` preenchido não podem ser confirmados por essa 
 
 - Mercado Pago: OAuth existente, PIX online e Checkout Pro para cartão.
 - PagBank: PIX via API Order e webhook existentes; foi implementado o Connect/OAuth, com state de uso único, callback, armazenamento server-side e renovação do par de tokens. O checkout transparente de cartão foi implementado com chave pública, criptografia no navegador e captura automática pela API Order. A ativação depende de configurar as variáveis da plataforma, aplicar as migrations e homologar em Sandbox.
-- Cartão transparente PagBank: a chave pública é consultada/criada no backend e os dados do cartão são criptografados no navegador pelo SDK oficial. O backend recebe somente o cartão criptografado, cria o pedido e solicita captura automática. Dados de cartão não são armazenados no sistema.
+- Cartão transparente PagBank: a chave pública é consultada/criada no backend e os dados do cartão são criptografados no navegador pelo SDK oficial. O backend recebe somente o cartão criptografado, cria o pedido e solicita captura automática. A primeira versão opera em 1 parcela; parcelamento e juros precisam ser definidos antes de liberar opções adicionais. Dados de cartão não são armazenados no sistema.
 
 ## Migrações e testes
 
