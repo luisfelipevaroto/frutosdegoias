@@ -27,7 +27,7 @@ export async function pagBankRequest<T>(
   if (!credenciais.token?.trim()) throw new Error("Token PagBank não configurado");
   if (!Object.prototype.hasOwnProperty.call(BASES, credenciais.ambiente))
     throw new Error("Ambiente PagBank inválido");
-  if (!/^\/(orders|charges)(\/[-a-zA-Z0-9_]+)*$/.test(caminho))
+  if (!/^\/(orders|charges|public-keys)(\/[-a-zA-Z0-9_]+)*$/.test(caminho))
     throw new Error("Caminho PagBank não permitido");
   const headers: Record<string, string> = {
     Authorization: `Bearer ${credenciais.token}`,
@@ -103,4 +103,22 @@ export async function renovarTokenPagBank(refreshToken: string, ambiente: PagBan
     throw new PagBankApiError(response.status, "Não foi possível renovar a autorização PagBank.");
   }
   return data as PagBankOAuthTokens;
+}
+
+
+export async function obterChavePublicaCartaoPagBank(credenciais: PagBankCredenciais): Promise<string> {
+  try {
+    const existente = await pagBankRequest<{ public_key?: string }>(credenciais, "/public-keys/card");
+    if (typeof existente.public_key === "string" && existente.public_key.trim()) return existente.public_key;
+  } catch (erro) {
+    if (!(erro instanceof PagBankApiError) || erro.status !== 404) throw erro;
+  }
+  const criada = await pagBankRequest<{ public_key?: string }>(credenciais, "/public-keys", {
+    method: "POST",
+    body: { type: "card" },
+  });
+  if (typeof criada.public_key !== "string" || !criada.public_key.trim()) {
+    throw new Error("PagBank não retornou a chave pública de cartão.");
+  }
+  return criada.public_key;
 }
