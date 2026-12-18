@@ -18,12 +18,12 @@ export default function FormasPagamento({ valor, alterar, liberado, provedor }: 
       {campos.filter(([campo]) => liberado || (campo !== "cartao_online" && campo !== "pix_online")).map(([campo, label]) => (
         <label key={campo} className="flex items-center justify-between gap-3 border-b py-2 text-sm">
           <span>{label}</span>
-          <input type="checkbox" checked={valor[campo]} disabled={((campo === "cartao_online" || campo === "pix_online") && !online) || (campo === "cartao_online" && provedor === "pagbank")}
+          <input type="checkbox" checked={valor[campo]} disabled={((campo === "cartao_online" || campo === "pix_online") && !online) || false}
             onChange={(e) => alterar(normalizarPagamentos({ ...valor, [campo]: e.target.checked }))} />
         </label>
       ))}
       {liberado && !online && <p className="mt-3 text-xs text-neutral-500">Configure o provedor para liberar pagamentos online.</p>}
-      {liberado && provedor === "pagbank" && <p className="mt-3 text-xs text-amber-800">PagBank disponível para PIX online. Cartão de crédito online ainda não está disponível para este provedor.</p>}
+      {liberado && provedor === "pagbank" && <p className="mt-3 text-xs text-neutral-500">Cartão online usa criptografia no navegador; os dados do cartão não são armazenados pela loja.</p>}
       <p className="mt-3 text-xs text-neutral-500">PIX manual é pago na entrega ou retirada. O pedido fica aguardando a conferência e confirmação manual da equipe; nenhuma cobrança é gerada pelo sistema.</p>
     </section>
   );
