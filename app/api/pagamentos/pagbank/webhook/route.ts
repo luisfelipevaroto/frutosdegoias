@@ -12,10 +12,10 @@ export async function POST(req:Request){
   if(!signatures.length)return NextResponse.json({error:'Assinatura ausente'},{status:401});
   const raw=Buffer.from(await req.arrayBuffer());
   if(raw.length>65536)return NextResponse.json({error:'Payload excessivo'},{status:413});
-  // Extraímos apenas o identificador para localizar a conta. O evento ainda não é confiável.
-  const event=JSON.parse(raw.toString('utf8'));
-  const id=String(event.id||'');
-  if(!/^ORDE_[a-zA-Z0-9-]+$/.test(id))return NextResponse.json({error:'Evento inválido'},{status:400});
+  // Localiza a conta pelo cabeçalho documentado do produto Order. O corpo
+  // permanece opaco até que a assinatura seja validada.
+  const id=String(req.headers.get('x-product-id')||'');
+  if(!/^ORDE_[a-zA-Z0-9-]+$/.test(id))return NextResponse.json({error:'Identificador do produto inválido'},{status:400});
   const db=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,key,{auth:{persistSession:false}});
   const {data:p}=await db.from('pedidos').select('id,empresa_id,valor_total,status_pagamento,forma_pagamento,provedor_pagamento,pagamento_externo_id').eq('pagamento_externo_id',id).eq('provedor_pagamento','pagbank').maybeSingle();
   if(!p)return NextResponse.json({ok:true});
@@ -39,6 +39,9 @@ export async function POST(req:Request){
   const pub=createPublicKey({key:Buffer.from(publicKey,'base64'),format:'der',type:'spki'});
   const valid=signatures.some(s=>{try{return verify('sha256',raw,pub,Buffer.from(s,'base64'))}catch{return false}});
   if(!valid)return NextResponse.json({error:'Assinatura inválida'},{status:401});
+  // Só depois da validação do corpo bruto fazemos o parse e conferimos o ID.
+  const event=JSON.parse(raw.toString('utf8'));
+  if(String(event.id||'')!==id)return NextResponse.json({error:'Identificador divergente'},{status:409});
   // Confirma status e valor diretamente na API autenticada, sem confiar no payload.
   const order=await consultarPedidoPagBank<any>({token,ambiente:c?.ambiente==='producao'?'producao':'sandbox'},id);
   if(order.id!==id||order.reference_id!==p.id)return NextResponse.json({error:'Referência divergente'},{status:409});
