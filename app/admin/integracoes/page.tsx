@@ -187,6 +187,9 @@ export default function Integracoes() {
     setEnt(ev);
   }
   useEffect(() => {
+    const retorno = new URLSearchParams(window.location.search).get("pb");
+    if (retorno === "conectado") setMsg("Conta PagBank conectada com sucesso.");
+    if (retorno === "erro") setMsg("Não foi possível conectar a conta PagBank. Confira as credenciais da plataforma e tente novamente.");
     void carregar();
     const atualizar = async () => {
       const { data: { user } } = await supabase.auth.getUser();
