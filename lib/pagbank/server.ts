@@ -68,3 +68,39 @@ export function consultarPedidoPagBank<T = unknown>(credenciais: PagBankCredenci
   if (!/^ORDE_[a-zA-Z0-9-]+$/.test(id)) throw new Error("ID de pedido PagBank inválido");
   return pagBankRequest<T>(credenciais, `/orders/${id}`);
 }
+
+
+export type PagBankOAuthTokens = {
+  access_token: string;
+  refresh_token: string;
+  expires_in?: number;
+  token_type?: string;
+  scope?: string;
+};
+
+export async function renovarTokenPagBank(refreshToken: string, ambiente: PagBankAmbiente): Promise<PagBankOAuthTokens> {
+  const clientId = process.env.PAGBANK_CLIENT_ID;
+  const clientSecret = process.env.PAGBANK_CLIENT_SECRET;
+  const platformToken = process.env.PAGBANK_CONNECT_AUTH_TOKEN;
+  if (!refreshToken || !clientId || !clientSecret || !platformToken) {
+    throw new Error("Credenciais da plataforma PagBank Connect incompletas.");
+  }
+  const response = await fetch(`${BASES[ambiente]}/oauth2/refresh`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${platformToken}`,
+      X_CLIENT_ID: clientId,
+      X_CLIENT_SECRET: clientSecret,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ grant_type: "refresh_token", refresh_token: refreshToken }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.access_token !== "string" || typeof data?.refresh_token !== "string") {
+    throw new PagBankApiError(response.status, "Não foi possível renovar a autorização PagBank.");
+  }
+  return data as PagBankOAuthTokens;
+}
