@@ -153,10 +153,7 @@ export default function Checkout() {
       setEntCfg(ent);
       setOnline(!!p.online && mp);
       const temEntrega = !!(
-        ent.propria ||
-        ent.uber_direct ||
-        ent.ifood ||
-        ent.entrega_99
+        !ent.ifood && !ent.entrega_99 && (ent.propria || ent.uber_direct)
       );
       setTipo(
         temEntrega
@@ -203,10 +200,7 @@ export default function Checkout() {
     return () => { ativo = false; };
   }, [metodo, provedorOnline, empresa?.id]);
   const temEntrega = !!(
-    entCfg.propria ||
-    entCfg.uber_direct ||
-    entCfg.ifood ||
-    entCfg.entrega_99
+    !entCfg.ifood && !entCfg.entrega_99 && (entCfg.propria || entCfg.uber_direct)
   );
   const temRetirada = entCfg.retirada !== false;
   const formas: Metodo[] = [
@@ -925,3 +919,4 @@ export default function Checkout() {
     </>
   );
 }
+

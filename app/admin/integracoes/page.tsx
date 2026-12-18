@@ -62,7 +62,6 @@ export default function Integracoes() {
     [credStatus, setCredStatus] = useState<any[]>([]),
     [whatsStatus, setWhatsStatus] = useState<any[]>([]),
     [uberStatus, setUberStatus] = useState<any[]>([]),
-    [ifoodStatus, setIfoodStatus] = useState<any[]>([]),
     [tracking, setTracking] = useState<any>({}),
     [mpToken, setMpToken] = useState(""),
     [mpAmbiente, setMpAmbiente] = useState("teste"),
@@ -89,7 +88,7 @@ export default function Integracoes() {
       setEmpresaId(id);
       setEmpresaNome(e.nome);
     }
-    const [i, p, e, cs, ws, us, ifs, tr, mi, mp, mo, mg, mw, mt] = await Promise.all([
+    const [i, p, e, cs, ws, us, tr, mi, mp, mo, mg, mw, mt] = await Promise.all([
       supabase.from("integracoes_empresa").select("*").eq("empresa_id", id),
       supabase
         .from("configuracoes_loja")
@@ -106,7 +105,6 @@ export default function Integracoes() {
       supabase.rpc("status_credencial_pagamento", { p_empresa_id: id }),
       supabase.rpc("status_credencial_whatsapp", { p_empresa_id: id }),
       supabase.rpc("status_credencial_uber_direct", { p_empresa_id: id }),
-      supabase.rpc("status_credencial_ifood", { p_empresa_id: id }),
       supabase
         .from("configuracoes_loja")
         .select("valor")
@@ -164,7 +162,6 @@ export default function Integracoes() {
     setCredStatus(cs.data ?? []);
     setWhatsStatus(ws.data ?? []);
     setUberStatus(us.data ?? []);
-    setIfoodStatus(ifs.data ?? []);
     setTracking(tr.data?.valor || {});
     setPag(normalizarPagamentos(p.data?.valor ?? pag0));
     const ev = { ...ent0, ...((e.data?.valor as any) || {}) } as Ent;
@@ -253,6 +250,8 @@ export default function Integracoes() {
       (!Number.isFinite(ent.frete_gratis_minimo) || ent.frete_gratis_minimo < 0)
     )
       return setMsg("Informe um valor mínimo válido para frete grátis.");
+    if (moduloEntrega && ent.integrada && (ent.provedor_integrado !== "uber_direct" || !uberStatus[0]?.tem_secret || !uberStatus[0]?.tem_webhook_key))
+      return setMsg("Para ativar entrega integrada, configure o Uber Direct e a chave de webhook. O iFood ainda está em homologação.");
     let entregaBase = moduloEntregaPropria
       ? {
           ...ent,
@@ -538,34 +537,27 @@ export default function Integracoes() {
                     </p>
                     <div className="grid gap-2">
                       <Provider
-                        t="Uber envio"
+                        t="Uber Direct"
                         desc={
                           uberStatus.length
-                            ? "Configurado e disponível"
+                            ? "Credenciais cadastradas — teste antes de ativar"
                             : "Configure as credenciais antes de usar"
                         }
                         checked={ent.provedor_integrado === "uber_direct"}
-                        disabled={!uberStatus.length}
+                        disabled={!uberStatus.length || !uberStatus[0]?.tem_secret || !uberStatus[0]?.tem_webhook_key}
                         onClick={() => selecionarProvedor("uber_direct")}
                       />
                       <Provider
-                        t="iFood"
-                        desc={
-                          ifoodStatus.length
-                            ? "Configurado e disponível"
-                            : "Configure as credenciais antes de usar"
-                        }
-                        checked={ent.provedor_integrado === "ifood"}
-                        disabled={!ifoodStatus.length}
-                        onClick={() => selecionarProvedor("ifood")}
-                      />
-                      <Provider
-                        t="99 Entrega"
-                        desc="Integração ainda não disponível"
-                        checked={ent.provedor_integrado === "entrega_99"}
+                        t="iFood · Entrega Sob Demanda"
+                        desc="Em homologação — despacho ainda não disponível"
+                        checked={false}
                         disabled
                         onClick={() => {}}
                       />
+                      <Link href="/admin/integracoes/ifood" className="text-xs font-semibold text-brand-700">Preparar autorização iFood</Link>
+                      {ent.provedor_integrado !== "uber_direct" && ent.provedor_integrado !== null && (
+                        <p className="text-xs text-amber-700">O provedor anterior não está disponível. Escolha Uber Direct ou desative entrega integrada antes de salvar.</p>
+                      )}
                     </div>
                   </div>
                 )}
@@ -762,7 +754,7 @@ export default function Integracoes() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <b>Uber envio</b>
+                    <b>Uber Direct</b>
                     <p className="text-xs text-neutral-500">
                       Cotação dinâmica, despacho e rastreamento do entregador.
                     </p>
@@ -773,7 +765,7 @@ export default function Integracoes() {
                     {ent.provedor_integrado === "uber_direct"
                       ? "Em uso"
                       : uberStatus.length
-                        ? "Configurado"
+                        ? "Credenciais cadastradas"
                         : "Aguardando credenciais"}
                   </span>
                 </div>
@@ -782,48 +774,32 @@ export default function Integracoes() {
                   className="mt-4 block rounded-lg bg-brand-700 px-4 py-3 text-center text-sm font-bold text-white"
                 >
                   {uberStatus.length
-                    ? "Gerenciar Uber envio"
-                    : "Configurar Uber envio"}
+                    ? "Gerenciar Uber Direct"
+                    : "Configurar Uber Direct"}
                 </Link>
               </section>
               <section
-                className={`rounded-xl border bg-white p-4 ${ent.provedor_integrado === "ifood" ? "ring-2 ring-brand-500" : ""}`}
+                className="rounded-xl border bg-white p-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <b>iFood</b>
                     <p className="text-xs text-neutral-500">
-                      Cotação, solicitação e acompanhamento da entrega.
+                      Prepare a autorização da loja para futuras entregas sob demanda.
                     </p>
                   </div>
                   <span
-                    className={`rounded-full px-2 py-1 text-xs font-bold ${ifoodStatus.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500"}`}
+                    className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800"
                   >
-                    {ent.provedor_integrado === "ifood"
-                      ? "Em uso"
-                      : ifoodStatus.length
-                        ? "Configurado"
-                        : "Aguardando credenciais"}
+                    Em homologação
                   </span>
                 </div>
                 <Link
                   href="/admin/integracoes/ifood"
                   className="mt-4 block rounded-lg bg-brand-700 px-4 py-3 text-center text-sm font-bold text-white"
                 >
-                  {ifoodStatus.length ? "Gerenciar iFood" : "Configurar iFood"}
+                  Preparar conexão iFood
                 </Link>
-              </section>
-              <section className="rounded-xl border bg-white p-4">
-                <div>
-                  <b>99 Entrega</b>
-                  <p className="text-xs text-neutral-500">
-                    Estrutura preparada para conexão quando as credenciais
-                    estiverem disponíveis.
-                  </p>
-                </div>
-                <div className="mt-4 rounded-lg bg-neutral-100 px-4 py-3 text-center text-sm font-semibold text-neutral-500">
-                  Aguardando integração
-                </div>
               </section>
               <section className="rounded-xl border bg-white p-4">
                 <div>
@@ -979,3 +955,4 @@ function Provider({
     </button>
   );
 }
+
