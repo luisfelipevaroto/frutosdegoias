@@ -180,3 +180,52 @@ test("webhook verifica assinatura ECDSA e confirma referência e valor na API an
     assert.equal(resposta.status, caso === "assinatura" ? 401 : caso === "referencia" ? 409 : 200);
   }
 });
+
+
+test("PagBank Connect renova tokens com o refresh_token rotativo e credenciais da plataforma", async () => {
+  let chamada;
+  const oauth = load("lib/pagbank/server.ts", {}, {
+    process: { env: {
+      PAGBANK_CLIENT_ID: "client-fixture",
+      PAGBANK_CLIENT_SECRET: "secret-fixture",
+      PAGBANK_CONNECT_AUTH_TOKEN: "platform-fixture",
+    } },
+    fetch: async (url, options) => {
+      chamada = { url, options };
+      return { ok: true, json: async () => ({
+        access_token: "new-access", refresh_token: "new-refresh", expires_in: 3600,
+      }) };
+    },
+  });
+  const tokens = await oauth.renovarTokenPagBank("old-refresh", "sandbox");
+  assert.equal(chamada.url, "https://sandbox.api.pagseguro.com/oauth2/refresh");
+  assert.equal(chamada.options.headers.Authorization, "Bearer platform-fixture");
+  assert.equal(chamada.options.headers.X_CLIENT_ID, "client-fixture");
+  assert.equal(chamada.options.headers.X_CLIENT_SECRET, "secret-fixture");
+  assert.deepEqual(JSON.parse(chamada.options.body), {
+    grant_type: "refresh_token", refresh_token: "old-refresh",
+  });
+  assert.equal(tokens.access_token, "new-access");
+  assert.equal(tokens.refresh_token, "new-refresh");
+});
+
+test("PagBank Connect OAuth exige a configuração da plataforma", async () => {
+  const oauth = load("lib/pagbank/server.ts", {}, { process: { env: {} } });
+  await assert.rejects(
+    oauth.renovarTokenPagBank("old-refresh", "producao"),
+    /Credenciais da plataforma PagBank Connect incompletas/,
+  );
+});
+
+test("Connect PagBank cria state protegido e callback salva tokens sem expô-los na URL", () => {
+  const start = fs.readFileSync("app/api/integracoes/pagbank/conectar/route.ts", "utf8");
+  const callback = fs.readFileSync("app/api/integracoes/pagbank/callback/route.ts", "utf8");
+  const migration = fs.readFileSync("supabase/migrations/20261218110000_pagbank_connect_oauth.sql", "utf8");
+  assert.match(start, /criar_estado_oauth_pagbank/);
+  assert.match(start, /connect\.sandbox\.pagbank\.com\.br/);
+  assert.match(callback, /eq\("provedor", "pagbank"\)/);
+  assert.match(callback, /refresh_token: tokens\.refresh_token/);
+  assert.match(callback, /PAGBANK_CONNECT_AUTH_TOKEN/);
+  assert.match(migration, /public\.is_admin_empresa/);
+  assert.match(migration, /'pagbank'/);
+});
