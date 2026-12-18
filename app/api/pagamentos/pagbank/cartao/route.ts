@@ -15,7 +15,7 @@ export async function POST(req: Request) {
         !/^\S+@\S+\.\S+$/.test(String(email || "").trim()) ||
         typeof encryptedCard !== "string" || encryptedCard.length < 100 || encryptedCard.length > 12000 ||
         typeof holder !== "string" || holder.trim().length < 3 || holder.trim().length > 100 ||
-        !Number.isInteger(installments) || installments < 1 || installments > 12) {
+        !Number.isInteger(installments) || installments !== 1) {
       return NextResponse.json({ error: "Confira os dados do cartão e do comprador." }, { status: 400 });
     }
 
@@ -24,8 +24,24 @@ export async function POST(req: Request) {
       .select("id,numero,empresa_id,cliente_id,valor_total,status_pagamento,status_pedido,forma_pagamento,provedor_pagamento,pagamento_externo_id,clientes(nome,cpf,telefone,whatsapp)")
       .eq("id", pedidoId).single();
     if (pedidoError || !pedido || pedido.provedor_pagamento !== "pagbank" || pedido.forma_pagamento !== "cartao" ||
-        pedido.status_pagamento !== "pendente" || pedido.status_pedido === "cancelado" || pedido.pagamento_externo_id) {
+        pedido.status_pagamento === "cancelado" || pedido.status_pedido === "cancelado") {
       return NextResponse.json({ error: "Pedido indisponível para cartão PagBank." }, { status: 409 });
+    }
+    // Se o navegador perdeu a resposta depois de a cobrança ser criada, não tente
+    // reutilizar o cartão criptografado: devolva o estado já persistido no pedido.
+    if (pedido.pagamento_externo_id) {
+      return NextResponse.json({
+        orderId: pedido.pagamento_externo_id,
+        status: pedido.status_pagamento,
+        pedidoNumero: pedido.numero,
+        recuperado: true,
+        mensagem: pedido.status_pagamento === "pago" ? "Pagamento aprovado." :
+          pedido.status_pagamento === "recusado" ? "O PagBank não aprovou o cartão." :
+          "Pagamento enviado e aguardando confirmação.",
+      });
+    }
+    if (pedido.status_pagamento !== "pendente") {
+      return NextResponse.json({ error: "Pedido não está pendente de pagamento." }, { status: 409 });
     }
 
     const [config, status, credential] = await Promise.all([
