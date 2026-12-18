@@ -47,10 +47,12 @@ export async function POST(req: Request) {
         { status: 503 },
       );
     const config = cfg.data?.valor || {};
+    if (modulo.data === true && config.integrada === true && (config.ifood || config.entrega_99))
+      return NextResponse.json({ valido: false, error: "A entrega integrada está temporariamente indisponível." });
     const integrada =
       modulo.data === true &&
       config.integrada === true &&
-      (config.uber_direct || config.ifood || config.entrega_99);
+      config.uber_direct === true;
     if (!integrada && (!config.propria || !cepNaFaixa(destinoCep, config)))
       return NextResponse.json({
         valido: false,
@@ -98,3 +100,4 @@ export async function POST(req: Request) {
     );
   }
 }
+

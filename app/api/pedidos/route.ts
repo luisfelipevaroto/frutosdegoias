@@ -164,11 +164,11 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     let quoteServidor: any = null;
-    if (tipoEntrega === "entrega" && ent.ifood)
+    if (tipoEntrega === "entrega" && (ent.ifood || ent.entrega_99))
       return NextResponse.json(
         {
           error:
-            "O despacho integrado iFood ainda não está disponível. Escolha outra forma de entrega.",
+            "O provedor de entrega integrado ainda não está disponível. Escolha outra forma de entrega.",
         },
         { status: 422 },
       );
@@ -284,3 +284,4 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Requisição inválida" }, { status: 400 });
   }
 }
+
