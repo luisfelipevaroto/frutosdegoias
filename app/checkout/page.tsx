@@ -363,7 +363,7 @@ export default function Checkout() {
     if (!formas.includes(metodo))
       return setErro("Selecione uma forma de pagamento.");
     if ((metodo === "pix_online" || (metodo === "cartao_online" && provedorOnline === "pagbank")) && !/^\S+@\S+\.\S+$/.test(email))
-      return setErro("Informe um e-mail válido para gerar o PIX.");
+      return setErro("Informe um e-mail válido para o pagamento online.");
     if (metodo === "dinheiro" && precisaTroco && Number(trocoPara) <= total)
       return setErro(
         "O valor para troco precisa ser maior que o total do pedido.",
@@ -395,6 +395,7 @@ export default function Checkout() {
         return setErro("Não foi possível criptografar o cartão. Confira os dados informados.");
       }
       encryptedCard = criptografia.encryptedCard;
+      setCartao({ titular: cartao.titular, numero: "", validade: "", cvv: "" });
     }
     setEnviando(true);
     setErro("");
