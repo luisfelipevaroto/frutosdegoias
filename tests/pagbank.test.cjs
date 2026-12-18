@@ -229,3 +229,80 @@ test("Connect PagBank cria state protegido e callback salva tokens sem expô-los
   assert.match(migration, /public\.is_admin_empresa/);
   assert.match(migration, /'pagbank'/);
 });
+
+
+test("chave pública de cartão é consultada e criada apenas quando ainda não existe", async () => {
+  const calls = [];
+  const api = load("lib/pagbank/server.ts", {}, {
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (calls.length === 1) return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: true, status: 201, json: async () => ({ public_key: "public-card-key" }) };
+    },
+  });
+  const key = await api.obterChavePublicaCartaoPagBank({ token: "seller-token", ambiente: "sandbox" });
+  assert.equal(key, "public-card-key");
+  assert.equal(calls[0].url, "https://sandbox.api.pagseguro.com/public-keys/card");
+  assert.equal(calls[1].url, "https://sandbox.api.pagseguro.com/public-keys");
+  assert.deepEqual(JSON.parse(calls[1].options.body), { type: "card" });
+});
+
+test("cartão PagBank é criptografado no cliente e enviado com captura automática sem guardar PAN ou CVV", async () => {
+  let payload, update;
+  const pedidoFixture = {
+    id, numero: 77, empresa_id: "empresa", cliente_id: "cliente", valor_total: 69,
+    status_pagamento: "pendente", status_pedido: "recebido", forma_pagamento: "cartao",
+    provedor_pagamento: "pagbank", pagamento_externo_id: null,
+    clientes: { nome: "Cliente Fixture", cpf: "12345678909", telefone: "11999999999", whatsapp: "11999999999" },
+  };
+  const db = {
+    from(table) {
+      let isUpdate = false;
+      const q = {
+        select: () => q, eq: () => q, is: () => q,
+        single: async () => ({ data: pedidoFixture, error: null }),
+        maybeSingle: async () => ({ data: table === "configuracoes_loja"
+          ? { valor: { cartao_online: true } }
+          : { ambiente: "sandbox", credenciais: { token: "seller-token" } }, error: null }),
+        update: value => { update = value; isUpdate = true; return q; },
+        then: resolve => resolve({ data: isUpdate ? [{ id }] : [], error: null }),
+      };
+      return q;
+    },
+    rpc: async () => ({ data: [{ provedor: "pagbank", ativo: true }], error: null }),
+  };
+  class ApiError extends Error {}
+  const route = load("app/api/pagamentos/pagbank/cartao/route.ts", {
+    "next/server": { NextResponse: Reply },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/lib/pagbank/server": {
+      criarPedidoPagBank: async (_credentials, body, idempotencyKey) => {
+        payload = body;
+        assert.equal(idempotencyKey, id);
+        return { id: "ORDE_card_fixture", reference_id: id, charges: [{
+          status: "PAID", amount: { value: 6900 },
+        }] };
+      },
+      renovarTokenPagBank: async () => { throw new Error("unexpected refresh"); },
+      PagBankApiError: ApiError,
+    },
+    "@/lib/pagamentos": { pagamentoPermitido: () => true },
+  });
+  const response = await route.POST(new Request("https://store.example/api/pagamentos/pagbank/cartao", {
+    method: "POST",
+    body: JSON.stringify({
+      pedidoId: id, email: "buyer@example.com", encryptedCard: "encrypted-card-token-".repeat(8),
+      holder: "Titular Fixture", installments: 1,
+    }),
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.body.status, "pago");
+  assert.equal(payload.charges[0].payment_method.type, "CREDIT_CARD");
+  assert.equal(payload.charges[0].payment_method.capture, true);
+  assert.equal(payload.charges[0].payment_method.card.encrypted, "encrypted-card-token-".repeat(8));
+  assert.equal(payload.charges[0].payment_method.card.store, false);
+  assert.equal(payload.charges[0].payment_method.holder.tax_id, "12345678909");
+  assert.equal(update.status_pagamento, "pago");
+  assert.equal(JSON.stringify(payload).includes("12345678909"), true);
+  assert.equal(JSON.stringify(payload).includes("4111111111111111"), false);
+});
