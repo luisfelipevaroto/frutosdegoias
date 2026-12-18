@@ -64,9 +64,10 @@ export async function GET(req: Request) {
     }
 
     const expiresIn = Number(tokens.expires_in);
-    const expiresAt = Number.isFinite(expiresIn) && expiresIn > 0
-      ? new Date(Date.now() + expiresIn * 1000).toISOString()
-      : null;
+    if (!Number.isFinite(expiresIn) || expiresIn <= 0) {
+      throw new Error("PagBank não informou a validade do access token.");
+    }
+    const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
     const { error: saveError } = await db.from("integracoes_credenciais").upsert({
       empresa_id: oauthState.empresa_id,
       provedor: "pagbank",
