@@ -37,7 +37,7 @@ export function pagamentoPermitido(config: any, status: any[], pagamento: unknow
   if (online === true) {
     const provider = provedorDisponivel(status);
     if (pagamento === "pix") return !!provider && cfg.pix_online;
-    return provider === "mercado_pago" && pagamento === "cartao" && cfg.cartao_online;
+    return (provider === "mercado_pago" || provider === "pagbank") && pagamento === "cartao" && cfg.cartao_online;
   }
   if (pagamento === "dinheiro") return cfg.dinheiro;
   if (pagamento === "cartao") return tipoEntrega === "retirada" ? cfg.cartao_retirada : cfg.cartao_entrega;
