@@ -163,6 +163,7 @@ export default function Checkout() {
       if (p.pix_online && mp) setMetodo("pix_online");
       else if (p.cartao_online && provider === "mercado_pago")
         setMetodo("cartao_online");
+      else if (p.pix_manual) setMetodo("pix");
       else if (p.cartao_entrega) setMetodo("cartao");
       else if (p.dinheiro) setMetodo("dinheiro");
       setConfigCarregada(true);
@@ -196,7 +197,7 @@ export default function Checkout() {
     ...((tipo === "retirada" ? pagCfg.cartao_retirada : pagCfg.cartao_entrega)
       ? ["cartao" as Metodo]
       : []),
-    ...(tipo === "retirada" && pagCfg.pix_manual ? ["pix" as Metodo] : []),
+    ...(pagCfg.pix_manual ? ["pix" as Metodo] : []),
     ...(pagCfg.dinheiro ? ["dinheiro" as Metodo] : []),
   ];
   const recompensa = Number(
@@ -705,16 +706,20 @@ export default function Checkout() {
                     ? "Cartão de crédito no balcão"
                     : "Cartão na entrega"
                   : f === "pix"
-                    ? "Pix manual no balcão"
+                    ? tipo === "retirada"
+                      ? "PIX na retirada"
+                      : "PIX na entrega"
                     : "Dinheiro"}
           </button>
         ))}
       </div>
-      {tipo === "retirada" && (metodo === "cartao" || metodo === "pix") && (
+      {(metodo === "pix" || (tipo === "retirada" && metodo === "cartao")) && (
         <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
           {metodo === "cartao"
             ? "Você pagará com cartão de crédito no balcão da loja, ao retirar o pedido."
-            : "Você pagará por Pix no balcão da loja, ao retirar o pedido."}
+            : tipo === "retirada"
+              ? "Você pagará por PIX no balcão da loja, ao retirar o pedido. A loja confirmará o recebimento manualmente."
+              : "Você pagará por PIX ao receber o pedido. A equipe confirmará o recebimento manualmente."}
         </p>
       )}
       {metodo === "pix_online" && (
